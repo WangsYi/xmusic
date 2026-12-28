@@ -1,0 +1,63 @@
+{
+  "id": "/",
+  "name": "XMusic",
+  "short_name": "XMusic",
+  "description": "面向 NAS 自托管的多源流媒体音乐服务端与全平台播放器",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "categories": ["music", "entertainment"],
+  "orientation": "any",
+  "background_color": "#0D0D0F",
+  "theme_color": "#0D0D0F",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "漫游电台",
+      "short_name": "漫游",
+      "description": "打开私人漫游电台",
+      "url": "/?tab=roam",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "热门榜单",
+      "short_name": "发现",
+      "description": "浏览多平台热门榜单",
+      "url": "/?tab=discover",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "我的曲库",
+      "short_name": "曲库",
+      "description": "打开收藏与本地缓存曲库",
+      "url": "/?tab=library",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

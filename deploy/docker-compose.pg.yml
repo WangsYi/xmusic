@@ -1,0 +1,41 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: xmusic-pg
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: xmusic
+      POSTGRES_USER: xmusic
+      POSTGRES_PASSWORD: change_me_strong_password
+    volumes:
+      - ./pgdata:/var/lib/postgresql/data
+      - ../internal/repo/postgres/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U xmusic -d xmusic"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  xmusic:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: xmusic
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+      - ./cache:/cache
+      - ./archive:/archive
+    environment:
+      - TZ=Asia/Shanghai
+      - XMUSIC_CACHE_POLICY=cache_on_play
+      - XMUSIC_CACHE_MAX_MB=20480
+      - XMUSIC_BILI_QUALITY=high
+      # Tier 2 PostgreSQL DSN reserved for upcoming PG runtime driver:
+      # - XMUSIC_DB_DRIVER=postgres
+      # - XMUSIC_PG_DSN=postgres://xmusic:change_me_strong_password@postgres:5432/xmusic?sslmode=disable

@@ -1,0 +1,37 @@
+server:
+  addr: ":8080"
+
+storage:
+  data_dir: "./data"
+  cache_dir: "./cache"
+  archive_dir: "./archive"
+  plugins_dir: "./plugins"
+  db_driver: "sqlite"
+
+subsonic:
+  enabled: true
+  username: "admin"
+  password: "xmusic" # Change before exposing to the public internet
+
+plugins:
+  timeout_sec: 10
+  allow_private_net: false
+
+cache:
+  policy: "cache_on_play" # cache_on_play | cache_pinned_only | direct_only
+  max_l2_mb: 20480        # 20 GB default L2 SSD quota
+  ffmpeg_path: "ffmpeg"
+
+source_guard:
+  quality: "high"             # lossless | high | standard | low
+  rate_limit_rps: 1.0         # generic metadata gentle limit (req/s)
+  search_rps: 0.5             # search rate limit
+  reply_rps: 0.4              # comments/timeline rate limit
+  max_concurrency: 2          # max simultaneous upstream requests
+  cache_cooldown_min_ms: 3000 # min wait between background cache downloads
+  cache_cooldown_max_ms: 8000 # max wait between background cache downloads
+  cache_max_per_hour: 30      # max background cache jobs per rolling hour
+  download_limit_kbps: 2048   # 2 MB/s polite CDN download cap (0 = unlimited)
+  cache_idle_window_enabled: false
+  cache_idle_start_hour: 1    # 01:00
+  cache_idle_end_hour: 7      # 07:00

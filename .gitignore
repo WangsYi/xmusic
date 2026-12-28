@@ -1,0 +1,72 @@
+# Go / Server build outputs
+/bin/
+/build/
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Local runtime data, caches, and releases (anchored to preserve internal/cache/)
+/data/
+/cache/
+/archive/
+/releases/
+/deploy/data/
+/deploy/cache/
+/deploy/archive/
+/deploy/pgdata/
+
+# Databases and logs
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.log
+
+# Local configs, secrets, and signing keys
+config.yaml
+.secret.key
+.env
+.env.*
+!.env.example
+*signing.env
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+
+# Web PWA frontend
+web/node_modules/
+web/dist/
+*.tsbuildinfo
+
+# Android client build artifacts and local config
+clients/android/.gradle/
+clients/android/build/
+clients/android/app/build/
+clients/android/dist/
+clients/android/local.properties
+*.apk
+*.aab
+*.ap_
+
+# Desktop client build artifacts
+clients/desktop/build/
+clients/desktop/dist/
+*.app/
+*.dmg
+*.AppImage
+
+# OS and IDE files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.iml
+*.swp
+*.swo

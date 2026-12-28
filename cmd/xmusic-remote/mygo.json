@@ -1,0 +1,10 @@
+{
+  "name": "XMusic Remote",
+  "slug": "xmusic-remote",
+  "identifier": "io.xmusic.remote",
+  "version": "0.4.0",
+  "publisher": "XMusic",
+  "icon": "../../web/public/icon-512.png",
+  "main": ".",
+  "out": "../../build/installer-remote"
+}

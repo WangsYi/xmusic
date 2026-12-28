@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.XMusic" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/xmusic_bg</item>
+        <item name="android:colorBackground">@color/xmusic_bg</item>
+        <item name="android:statusBarColor">@color/xmusic_bg</item>
+        <item name="android:navigationBarColor">@color/xmusic_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="colorPrimary">@color/xmusic_accent</item>
+        <item name="colorAccent">@color/xmusic_accent</item>
+    </style>
+</resources>

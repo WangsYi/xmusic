@@ -1,0 +1,296 @@
+/* XMusic Commercial Desktop Shell, Motion & Micro-Interactions
+ * Guardrail: Pure transform/opacity GPU-friendly animations, zero persistent large backdrop-blur layers.
+ */
+
+:root {
+  --xm-titlebar-h: 0px;
+}
+
+html.xm-desktop {
+  --xm-titlebar-h: 40px;
+}
+
+/* MyGo frameless window drag regions */
+.xm-drag-region {
+  --app-region: drag;
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.xm-no-drag {
+  --app-region: no-drag;
+  -webkit-app-region: no-drag;
+}
+
+/* Crisp desktop slim scrollbars */
+@media (pointer: fine) {
+  html.xm-desktop ::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+  html.xm-desktop ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.13);
+    border-radius: 9999px;
+  }
+  html.xm-desktop ::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.28);
+  }
+}
+
+/* Smooth view entry transition */
+@keyframes xm-view-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.xm-view-enter {
+  animation: xm-view-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Context menu spring pop */
+@keyframes xm-context-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.xm-context-pop {
+  animation: xm-context-pop 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Command palette backdrop & spotlight panel */
+@keyframes xm-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes xm-palette-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.xm-palette-backdrop {
+  animation: xm-fade-in 140ms ease-out both;
+}
+
+.xm-palette-panel {
+  animation: xm-palette-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Fullscreen modal reveal */
+@keyframes xm-stage-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.xm-stage-enter {
+  animation: xm-stage-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Smooth vinyl record disc spin (transform-only, low GPU) */
+@keyframes xm-vinyl-rotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.xm-vinyl-spin {
+  animation: xm-vinyl-rotate 24s linear infinite;
+  will-change: transform;
+}
+
+.xm-vinyl-spin-paused {
+  animation-play-state: paused;
+}
+
+/* Realistic vinyl tonearm pivot (matches SVG bearing at 84,22 in 110x175 viewBox) */
+.xm-tonearm {
+  transform-origin: 76.4% 12.6%;
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.xm-tonearm-playing {
+  transform: rotate(0deg);
+}
+
+.xm-tonearm-paused {
+  transform: rotate(-24deg);
+}
+
+/* Upgraded smooth playing equalizer bars (GPU-only scaleY) */
+@keyframes xm-eq-wave-a {
+  0%, 100% {
+    transform: scaleY(0.32);
+  }
+  40% {
+    transform: scaleY(1);
+  }
+  70% {
+    transform: scaleY(0.55);
+  }
+}
+
+@keyframes xm-eq-wave-b {
+  0%, 100% {
+    transform: scaleY(0.85);
+  }
+  45% {
+    transform: scaleY(0.28);
+  }
+  80% {
+    transform: scaleY(0.95);
+  }
+}
+
+@keyframes xm-eq-wave-c {
+  0%, 100% {
+    transform: scaleY(0.45);
+  }
+  30% {
+    transform: scaleY(0.92);
+  }
+  65% {
+    transform: scaleY(0.26);
+  }
+}
+
+.xm-eq-smooth-1 {
+  transform-origin: bottom;
+  animation: xm-eq-wave-a 1.05s ease-in-out infinite;
+}
+
+.xm-eq-smooth-2 {
+  transform-origin: bottom;
+  animation: xm-eq-wave-b 0.92s ease-in-out infinite;
+}
+
+.xm-eq-smooth-3 {
+  transform-origin: bottom;
+  animation: xm-eq-wave-c 1.18s ease-in-out infinite;
+}
+
+.xm-eq-paused {
+  animation-play-state: paused;
+}
+
+/* Sidebar active navigation left accent pill */
+.xm-nav-item {
+  position: relative;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    transform 120ms ease;
+}
+
+.xm-nav-item:active {
+  transform: scale(0.985);
+}
+
+.xm-nav-item-active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 9999px;
+  background: #fa2d48;
+  box-shadow: 0 0 10px rgba(250, 45, 72, 0.55);
+}
+
+/* Track row hover elevation */
+.xm-track-row {
+  transition:
+    background-color 150ms ease,
+    transform 150ms ease,
+    box-shadow 150ms ease;
+}
+
+@media (hover: hover) {
+  .xm-track-row:hover {
+    background-color: rgba(255, 255, 255, 0.055);
+  }
+}
+
+/* Desktop overlay button active rose glow */
+.xm-overlay-active {
+  background: rgba(250, 45, 72, 0.16);
+  color: #ff5b71;
+  box-shadow:
+    inset 0 0 0 1px rgba(250, 45, 72, 0.38),
+    0 0 14px rgba(250, 45, 72, 0.22);
+}
+
+.xm-overlay-active:hover {
+  background: rgba(250, 45, 72, 0.24);
+  color: #ff7a8b;
+}
+
+/* Fullscreen lyric line smooth emphasis */
+.xm-lyric-line {
+  transition:
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 240ms ease,
+    color 220ms ease;
+}
+
+/* Smooth ambient backdrop fade (opacity only) */
+.xm-ambient-layer {
+  transition: opacity 420ms ease;
+}
+
+/* Progress scrub tooltip */
+.xm-scrub-tooltip {
+  background: rgba(16, 16, 20, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
+}
+
+/* Respect reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  .xm-view-enter,
+  .xm-context-pop,
+  .xm-palette-backdrop,
+  .xm-palette-panel,
+  .xm-stage-enter,
+  .xm-vinyl-spin,
+  .xm-eq-smooth-1,
+  .xm-eq-smooth-2,
+  .xm-eq-smooth-3 {
+    animation: none !important;
+  }
+  .xm-tonearm,
+  .xm-lyric-line {
+    transition: none !important;
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "XMusic",
+  "slug": "xmusic",
+  "identifier": "io.xmusic.desktop",
+  "version": "0.4.0",
+  "publisher": "XMusic",
+  "icon": "web/public/icon-512.png",
+  "main": "./cmd/xmusic-desktop",
+  "out": "build/installer"
+}

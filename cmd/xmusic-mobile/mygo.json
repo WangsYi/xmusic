@@ -1,0 +1,16 @@
+{
+  "name": "XMusic Local",
+  "slug": "xmusic-local",
+  "identifier": "io.xmusic.local",
+  "version": "0.4.0",
+  "publisher": "XMusic",
+  "icon": "../../web/public/icon-512.png",
+  "main": ".",
+  "out": "../../build/android",
+  "android": {
+    "identifier": "io.xmusic.local",
+    "minSdk": 26,
+    "versionCode": 1,
+    "abis": ["arm64-v8a"]
+  }
+}

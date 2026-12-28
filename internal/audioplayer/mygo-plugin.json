@@ -1,0 +1,20 @@
+{
+  "mobile": {
+    "id": "exoplayer",
+    "android": {
+      "sources": ["android/*.kt"],
+      "class": "ExoPlayerPlugin",
+      "permissions": [
+        "INTERNET",
+        "WAKE_LOCK",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+      ],
+      "dependencies": [
+        "androidx.media3:media3-exoplayer:1.4.1",
+        "androidx.media3:media3-common:1.4.1",
+        "androidx.media3:media3-datasource:1.4.1"
+      ]
+    }
+  }
+}

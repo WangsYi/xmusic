@@ -1,0 +1,16 @@
+{
+  "name": "XMusic Remote",
+  "slug": "xmusic-remote",
+  "identifier": "io.xmusic.remote",
+  "version": "0.4.0",
+  "publisher": "XMusic",
+  "icon": "../../web/public/icon-512.png",
+  "main": ".",
+  "out": "../../build/android-remote",
+  "android": {
+    "identifier": "io.xmusic.remote",
+    "minSdk": 26,
+    "versionCode": 1,
+    "abis": ["arm64-v8a"]
+  }
+}
