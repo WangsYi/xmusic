@@ -31,25 +31,24 @@ type VectorSearchStats struct {
 	Max    float32
 }
 
-type indexEntry struct {
-	vec     []float32
-	docHash string
-	docText string
-}
-
-// VectorIndex is a pure-Go, zero-CGO thread-safe in-memory cosine similarity index.
+// VectorIndex is a pure-Go, zero-CGO thread-safe in-memory cosine similarity index
+// backed by a flat SQ8 (int8) contiguous slab to minimize RAM and GC overhead.
 type VectorIndex struct {
-	mu      sync.RWMutex
-	model   string
-	dim     int
-	entries map[string]indexEntry
+	mu       sync.RWMutex
+	model    string
+	dim      int
+	ids      []string
+	hashes   []string
+	scales   []float32 // per-vector maxAbs / 127.0
+	data     []int8    // flat contiguous slab of len(ids) * dim (pointer-free noscan)
+	idToSlot map[string]int
 }
 
 func NewVectorIndex(model string, dim int) *VectorIndex {
 	return &VectorIndex{
-		model:   model,
-		dim:     dim,
-		entries: make(map[string]indexEntry),
+		model:    model,
+		dim:      dim,
+		idToSlot: make(map[string]int),
 	}
 }
 
@@ -57,7 +56,11 @@ func (idx *VectorIndex) Reset(model string, dim int) {
 	idx.mu.Lock()
 	idx.model = model
 	idx.dim = dim
-	idx.entries = make(map[string]indexEntry)
+	idx.ids = nil
+	idx.hashes = nil
+	idx.scales = nil
+	idx.data = nil
+	idx.idToSlot = make(map[string]int)
 	idx.mu.Unlock()
 }
 
@@ -70,65 +73,161 @@ func (idx *VectorIndex) ModelAndDim() (string, int) {
 func (idx *VectorIndex) Count() int {
 	idx.mu.RLock()
 	defer idx.mu.RUnlock()
-	return len(idx.entries)
+	return len(idx.ids)
 }
 
 func (idx *VectorIndex) HasHash(trackID, docHash string) bool {
 	idx.mu.RLock()
-	defer idx.mu.RUnlock()
-	e, ok := idx.entries[trackID]
-	return ok && e.docHash == docHash
+	slot, ok := idx.idToSlot[trackID]
+	matched := ok && idx.hashes[slot] == docHash
+	idx.mu.RUnlock()
+	return matched
 }
 
-func (idx *VectorIndex) Upsert(trackID, docHash, docText string, vec []float32) {
+func (idx *VectorIndex) Upsert(trackID, docHash, _ string, vec []float32) {
 	if len(vec) == 0 {
 		return
 	}
 	norm := NormalizeL2(vec)
 	idx.mu.Lock()
-	if idx.dim > 0 && len(norm) != idx.dim {
+	if idx.dim == 0 {
+		idx.dim = len(norm)
+	}
+	if len(norm) != idx.dim {
 		idx.mu.Unlock()
 		return
 	}
-	idx.entries[trackID] = indexEntry{
-		vec:     norm,
-		docHash: docHash,
-		docText: docText,
+	if idx.idToSlot == nil {
+		idx.idToSlot = make(map[string]int)
 	}
+	if slot, ok := idx.idToSlot[trackID]; ok {
+		idx.hashes[slot] = docHash
+		start := slot * idx.dim
+		idx.scales[slot] = quantizeNormalizedInto(norm, idx.data[start:start+idx.dim])
+		idx.mu.Unlock()
+		return
+	}
+	slot := len(idx.ids)
+	start := len(idx.data)
+	idx.ids = append(idx.ids, trackID)
+	idx.hashes = append(idx.hashes, docHash)
+	idx.data = extendInt8(idx.data, idx.dim)
+	scale := quantizeNormalizedInto(norm, idx.data[start:start+idx.dim])
+	idx.scales = append(idx.scales, scale)
+	idx.idToSlot[trackID] = slot
 	idx.mu.Unlock()
 }
 
 func (idx *VectorIndex) LoadFromStore(ctx context.Context, store repo.Store, model string, dim int) (int, error) {
-	rows, err := store.ListTrackEmbeddings(ctx, model, dim)
+	if dim <= 0 {
+		return 0, nil
+	}
+	hint := 0
+	if st, err := store.GetAIStats(ctx, model, dim); err == nil && st != nil && st.IndexedTracks > 0 {
+		hint = st.IndexedTracks
+	}
+	ids := make([]string, 0, hint)
+	hashes := make([]string, 0, hint)
+	scales := make([]float32, 0, hint)
+	data := make([]int8, 0, hint*dim)
+	idToSlot := make(map[string]int, hint)
+	tmp := make([]float32, dim)
+
+	err := store.ForEachTrackEmbedding(ctx, model, dim, func(trackID, docHash string, vectorBlob []byte) error {
+		if !decodeFloat32sInto(vectorBlob, tmp) {
+			return nil
+		}
+		normalizeL2InPlace(tmp)
+		if slot, ok := idToSlot[trackID]; ok {
+			hashes[slot] = docHash
+			start := slot * dim
+			scales[slot] = quantizeNormalizedInto(tmp, data[start:start+dim])
+			return nil
+		}
+		slot := len(ids)
+		start := len(data)
+		ids = append(ids, trackID)
+		hashes = append(hashes, docHash)
+		data = extendInt8(data, dim)
+		scales = append(scales, quantizeNormalizedInto(tmp, data[start:start+dim]))
+		idToSlot[trackID] = slot
+		return nil
+	})
 	if err != nil {
 		return 0, err
 	}
-	next := make(map[string]indexEntry, len(rows))
-	for _, r := range rows {
-		vec := DecodeFloat32s(r.VectorBlob)
-		if dim > 0 && len(vec) != dim {
-			continue
-		}
-		next[r.TrackID] = indexEntry{
-			vec:     NormalizeL2(vec),
-			docHash: r.DocHash,
-			docText: r.DocText,
-		}
-	}
+
 	idx.mu.Lock()
 	idx.model = model
 	idx.dim = dim
-	idx.entries = next
+	idx.ids = ids
+	idx.hashes = hashes
+	idx.scales = scales
+	idx.data = data
+	idx.idToSlot = idToSlot
 	idx.mu.Unlock()
-	return len(next), nil
+	return len(ids), nil
 }
 
 // LoadCatalogFromStore merges catalog_embeddings into the existing index (keys start with "cat_").
 func (idx *VectorIndex) LoadCatalogFromStore(ctx context.Context, store repo.Store, model string, dim int) (int, error) {
-	rows, err := store.ListCatalogEmbeddings(ctx, model, dim)
+	if dim <= 0 {
+		return 0, nil
+	}
+	catHint := 0
+	if st, err := store.GetCatalogStats(ctx); err == nil && st != nil && st.IndexedSongs > 0 {
+		catHint = st.IndexedSongs
+	}
+
+	idx.mu.RLock()
+	existing := 0
+	if idx.dim == 0 || idx.dim == dim {
+		existing = len(idx.ids)
+	}
+	totalHint := existing + catHint
+	ids := make([]string, existing, totalHint)
+	hashes := make([]string, existing, totalHint)
+	scales := make([]float32, existing, totalHint)
+	data := make([]int8, existing*dim, totalHint*dim)
+	idToSlot := make(map[string]int, totalHint)
+	if existing > 0 {
+		copy(ids, idx.ids)
+		copy(hashes, idx.hashes)
+		copy(scales, idx.scales)
+		copy(data, idx.data)
+		for k, v := range idx.idToSlot {
+			idToSlot[k] = v
+		}
+	}
+	idx.mu.RUnlock()
+
+	tmp := make([]float32, dim)
+	loaded := 0
+	err := store.ForEachCatalogEmbedding(ctx, model, dim, func(catalogID, docHash string, vectorBlob []byte) error {
+		if !decodeFloat32sInto(vectorBlob, tmp) {
+			return nil
+		}
+		normalizeL2InPlace(tmp)
+		if slot, ok := idToSlot[catalogID]; ok {
+			hashes[slot] = docHash
+			start := slot * dim
+			scales[slot] = quantizeNormalizedInto(tmp, data[start:start+dim])
+		} else {
+			slot := len(ids)
+			start := len(data)
+			ids = append(ids, catalogID)
+			hashes = append(hashes, docHash)
+			data = extendInt8(data, dim)
+			scales = append(scales, quantizeNormalizedInto(tmp, data[start:start+dim]))
+			idToSlot[catalogID] = slot
+		}
+		loaded++
+		return nil
+	})
 	if err != nil {
 		return 0, err
 	}
+
 	idx.mu.Lock()
 	if idx.model == "" {
 		idx.model = model
@@ -136,19 +235,11 @@ func (idx *VectorIndex) LoadCatalogFromStore(ctx context.Context, store repo.Sto
 	if idx.dim == 0 {
 		idx.dim = dim
 	}
-	loaded := 0
-	for _, r := range rows {
-		vec := DecodeFloat32s(r.VectorBlob)
-		if dim > 0 && len(vec) != dim {
-			continue
-		}
-		idx.entries[r.CatalogID] = indexEntry{
-			vec:     NormalizeL2(vec),
-			docHash: r.DocHash,
-			docText: r.DocText,
-		}
-		loaded++
-	}
+	idx.ids = ids
+	idx.hashes = hashes
+	idx.scales = scales
+	idx.data = data
+	idx.idToSlot = idToSlot
 	idx.mu.Unlock()
 	return loaded, nil
 }
@@ -165,35 +256,34 @@ func (idx *VectorIndex) SearchWithStats(queryVec []float32, topK int, minScore f
 	}
 	q := NormalizeL2(queryVec)
 	idx.mu.RLock()
-	if idx.dim > 0 && len(q) != idx.dim {
+	dim := idx.dim
+	n := len(idx.ids)
+	if (dim > 0 && len(q) != dim) || n == 0 || dim <= 0 {
 		idx.mu.RUnlock()
 		return nil, stats
 	}
-	allScores := make([]float32, 0, len(idx.entries))
-	hits := make([]VectorHit, 0, len(idx.entries))
+	allScores := make([]float32, n)
+	hits := make([]VectorHit, 0, min(n, max(topK*2, 64)))
 	var sum float64
 	var maxScore float32 = -2
-	for id, e := range idx.entries {
-		if len(e.vec) != len(q) {
-			continue
-		}
-		score := Dot(q, e.vec)
-		allScores = append(allScores, score)
+	for i := 0; i < n; i++ {
+		start := i * dim
+		score := dotQuantized(q, idx.data[start:start+dim], idx.scales[i])
+		allScores[i] = score
 		sum += float64(score)
 		if score > maxScore {
 			maxScore = score
 		}
 		if score >= minScore {
 			hits = append(hits, VectorHit{
-				TrackID: id,
+				TrackID: idx.ids[i],
 				Score:   score,
-				DocText: e.docText,
 			})
 		}
 	}
 	idx.mu.RUnlock()
 
-	if n := len(allScores); n > 0 {
+	if n > 0 {
 		mean := sum / float64(n)
 		var variance float64
 		for _, s := range allScores {
@@ -234,29 +324,34 @@ func (s *Service) RecommendByTaste(positiveWeights, negativeWeights map[string]f
 }
 
 func (idx *VectorIndex) RecommendByTaste(positiveWeights, negativeWeights map[string]float64, topK int) (ids []string, scores []float32, bestSeeds []string) {
-	type seedVec struct {
+	type seedSlot struct {
 		id     string
 		weight float64
-		vec    []float32
+		slot   int
+	}
+	type clusterSeed struct {
+		id  string
+		vec []float32
 	}
 
 	idx.mu.RLock()
 	dim := idx.dim
-	if dim <= 0 || len(idx.entries) == 0 {
+	total := len(idx.ids)
+	if dim <= 0 || total == 0 {
 		idx.mu.RUnlock()
 		return nil, nil, nil
 	}
 
-	posSeeds := make([]seedVec, 0, min(len(positiveWeights), 40))
+	posSeeds := make([]seedSlot, 0, min(len(positiveWeights), 40))
 	for id, w := range positiveWeights {
 		if w <= 0 {
 			continue
 		}
-		e, ok := idx.entries[id]
-		if !ok || len(e.vec) != dim {
+		slot, ok := idx.idToSlot[id]
+		if !ok {
 			continue
 		}
-		posSeeds = append(posSeeds, seedVec{id: id, weight: w, vec: e.vec})
+		posSeeds = append(posSeeds, seedSlot{id: id, weight: w, slot: slot})
 	}
 	if len(posSeeds) == 0 {
 		idx.mu.RUnlock()
@@ -270,12 +365,16 @@ func (idx *VectorIndex) RecommendByTaste(positiveWeights, negativeWeights map[st
 		posSeeds = posSeeds[:36]
 	}
 
+	seedBuf := make([]float32, dim)
+
 	// Build weighted global positive centroid.
 	globalSum := make([]float32, dim)
 	for _, sd := range posSeeds {
+		start := sd.slot * dim
+		dequantizeInto(idx.data[start:start+dim], idx.scales[sd.slot], seedBuf)
 		wf := float32(sd.weight)
 		for k := 0; k < dim; k++ {
-			globalSum[k] += wf * sd.vec[k]
+			globalSum[k] += wf * seedBuf[k]
 		}
 	}
 	globalCentroid := NormalizeL2(globalSum)
@@ -283,20 +382,24 @@ func (idx *VectorIndex) RecommendByTaste(positiveWeights, negativeWeights map[st
 	// Greedily pick up to 4 diverse cluster seeds to preserve multi-interest tastes
 	// (e.g. folk + Mandopop + rock + ancient style) instead of blurring them into one average.
 	const maxClusters = 4
-	clusters := make([]seedVec, 0, maxClusters)
+	clusters := make([]clusterSeed, 0, maxClusters)
 	for _, cand := range posSeeds {
 		if len(clusters) >= maxClusters {
 			break
 		}
+		start := cand.slot * dim
+		dequantizeInto(idx.data[start:start+dim], idx.scales[cand.slot], seedBuf)
 		diverse := true
 		for _, cl := range clusters {
-			if Dot(cand.vec, cl.vec) > 0.84 {
+			if Dot(seedBuf, cl.vec) > 0.84 {
 				diverse = false
 				break
 			}
 		}
 		if diverse {
-			clusters = append(clusters, cand)
+			clVec := make([]float32, dim)
+			copy(clVec, seedBuf)
+			clusters = append(clusters, clusterSeed{id: cand.id, vec: clVec})
 		}
 	}
 
@@ -308,13 +411,15 @@ func (idx *VectorIndex) RecommendByTaste(positiveWeights, negativeWeights map[st
 		if nw <= 0 {
 			continue
 		}
-		e, ok := idx.entries[id]
-		if !ok || len(e.vec) != dim {
+		slot, ok := idx.idToSlot[id]
+		if !ok {
 			continue
 		}
+		start := slot * dim
+		dequantizeInto(idx.data[start:start+dim], idx.scales[slot], seedBuf)
 		wf := float32(nw)
 		for k := 0; k < dim; k++ {
-			negSum[k] += wf * e.vec[k]
+			negSum[k] += wf * seedBuf[k]
 		}
 		negCount++
 	}
@@ -328,35 +433,36 @@ func (idx *VectorIndex) RecommendByTaste(positiveWeights, negativeWeights map[st
 		bestSeed string
 		isCat    bool
 	}
-	allHits := make([]rawHit, 0, len(idx.entries))
+	allHits := make([]rawHit, total)
 	var sum float64
-	for id, e := range idx.entries {
-		if len(e.vec) != dim {
-			continue
-		}
-		gSim := Dot(globalCentroid, e.vec)
+	for i := 0; i < total; i++ {
+		start := i * dim
+		qv := idx.data[start : start+dim]
+		sc := idx.scales[i]
+		gSim := dotQuantized(globalCentroid, qv, sc)
 		bestSim := gSim
 		bestSeed := clusters[0].id
-		for i, cl := range clusters {
-			sim := Dot(cl.vec, e.vec)
-			if i == 0 || sim > bestSim {
+		for ci, cl := range clusters {
+			sim := dotQuantized(cl.vec, qv, sc)
+			if ci == 0 || sim > bestSim {
 				bestSim = sim
 				bestSeed = cl.id
 			}
 		}
 		raw := 0.62*bestSim + 0.38*gSim
 		if negCentroid != nil {
-			ns := Dot(negCentroid, e.vec)
+			ns := dotQuantized(negCentroid, qv, sc)
 			if ns > 0 {
 				raw -= 0.18 * ns
 			}
 		}
-		allHits = append(allHits, rawHit{
+		id := idx.ids[i]
+		allHits[i] = rawHit{
 			id:       id,
 			raw:      raw,
 			bestSeed: bestSeed,
 			isCat:    strings.HasPrefix(id, "cat_"),
-		})
+		}
 		sum += float64(raw)
 	}
 	idx.mu.RUnlock()
@@ -415,6 +521,92 @@ func (idx *VectorIndex) RecommendByTaste(positiveWeights, negativeWeights map[st
 		bestSeeds = append(bestSeeds, h.bestSeed)
 	}
 	return ids, scores, bestSeeds
+}
+
+func extendInt8(dst []int8, n int) []int8 {
+	start := len(dst)
+	if cap(dst)-start >= n {
+		return dst[:start+n]
+	}
+	newCap := cap(dst) * 2
+	if newCap < start+n {
+		newCap = start + n
+	}
+	grown := make([]int8, start+n, newCap)
+	copy(grown, dst)
+	return grown
+}
+
+func normalizeL2InPlace(v []float32) bool {
+	var sum float64
+	for _, x := range v {
+		sum += float64(x) * float64(x)
+	}
+	if sum == 0 {
+		return false
+	}
+	inv := float32(1.0 / math.Sqrt(sum))
+	for i, x := range v {
+		v[i] = x * inv
+	}
+	return true
+}
+
+func decodeFloat32sInto(b []byte, dst []float32) bool {
+	if len(b) != len(dst)*4 {
+		return false
+	}
+	for i := range dst {
+		dst[i] = math.Float32frombits(binary.LittleEndian.Uint32(b[i*4:]))
+	}
+	return true
+}
+
+func quantizeNormalizedInto(src []float32, dst []int8) float32 {
+	var maxAbs float32
+	for _, x := range src {
+		if x < 0 {
+			x = -x
+		}
+		if x > maxAbs {
+			maxAbs = x
+		}
+	}
+	if maxAbs == 0 {
+		for i := range dst {
+			dst[i] = 0
+		}
+		return 0
+	}
+	scale := maxAbs / 127.0
+	inv := 1.0 / scale
+	for i, x := range src {
+		q := math.Round(float64(x * inv))
+		if q > 127 {
+			q = 127
+		} else if q < -127 {
+			q = -127
+		}
+		dst[i] = int8(q)
+	}
+	return scale
+}
+
+func dotQuantized(q []float32, qv []int8, scale float32) float32 {
+	if scale == 0 {
+		return 0
+	}
+	var sum float32
+	for i := 0; i < len(q); i++ {
+		sum += q[i] * float32(qv[i])
+	}
+	return sum * scale
+}
+
+func dequantizeInto(qv []int8, scale float32, dst []float32) {
+	for i, x := range qv {
+		dst[i] = float32(x) * scale
+	}
 }
 
 func NormalizeL2(v []float32) []float32 {

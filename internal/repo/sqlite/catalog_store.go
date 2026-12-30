@@ -847,6 +847,29 @@ func (s *Store) ListCatalogEmbeddings(ctx context.Context, model string, dim int
 	return out, rows.Err()
 }
 
+func (s *Store) ForEachCatalogEmbedding(ctx context.Context, model string, dim int, fn func(catalogID, docHash string, vectorBlob []byte) error) error {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT catalog_id, doc_hash, vector_blob
+		FROM catalog_embeddings
+		WHERE model = ? AND dim = ?
+	`, model, dim)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var catalogID, docHash string
+		var vectorBlob []byte
+		if err := rows.Scan(&catalogID, &docHash, &vectorBlob); err != nil {
+			return err
+		}
+		if err := fn(catalogID, docHash, vectorBlob); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
 func (s *Store) DeleteCatalogEmbeddingsNotMatching(ctx context.Context, model string, dim int) (int64, error) {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM catalog_embeddings WHERE model != ? OR dim != ?`, model, dim)
 	if err != nil {

@@ -103,6 +103,7 @@ type Store interface {
 	SwapTrackArtistTitle(ctx context.Context, trackID string) error
 	UpsertTrackEmbedding(ctx context.Context, emb *domain.TrackEmbedding) error
 	ListTrackEmbeddings(ctx context.Context, model string, dim int) ([]domain.TrackEmbedding, error)
+	ForEachTrackEmbedding(ctx context.Context, model string, dim int, fn func(trackID, docHash string, vectorBlob []byte) error) error
 	GetAIStats(ctx context.Context, model string, dim int) (*domain.AIEmbeddingStats, error)
 	DeleteTrackEmbeddingsNotMatching(ctx context.Context, model string, dim int) (int64, error)
 	TouchTrackAccess(ctx context.Context, trackID string, accessedAt int64) error
@@ -221,6 +222,7 @@ type Store interface {
 	UpdateCatalogSongAI(ctx context.Context, catalogID, genre, mood, scene, language, era string, tags []string, summary string, taggedAt int64) error
 	UpsertCatalogEmbedding(ctx context.Context, emb *domain.CatalogEmbedding) error
 	ListCatalogEmbeddings(ctx context.Context, model string, dim int) ([]domain.CatalogEmbedding, error)
+	ForEachCatalogEmbedding(ctx context.Context, model string, dim int, fn func(catalogID, docHash string, vectorBlob []byte) error) error
 	DeleteCatalogEmbeddingsNotMatching(ctx context.Context, model string, dim int) (int64, error)
 
 	// App settings

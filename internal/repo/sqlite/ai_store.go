@@ -60,6 +60,29 @@ func (s *Store) ListTrackEmbeddings(ctx context.Context, model string, dim int) 
 	return out, rows.Err()
 }
 
+func (s *Store) ForEachTrackEmbedding(ctx context.Context, model string, dim int, fn func(trackID, docHash string, vectorBlob []byte) error) error {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT track_id, doc_hash, vector_blob
+		FROM track_embeddings
+		WHERE model = ? AND dim = ?
+	`, model, dim)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var trackID, docHash string
+		var vectorBlob []byte
+		if err := rows.Scan(&trackID, &docHash, &vectorBlob); err != nil {
+			return err
+		}
+		if err := fn(trackID, docHash, vectorBlob); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
 func (s *Store) GetAIStats(ctx context.Context, model string, dim int) (*domain.AIEmbeddingStats, error) {
 	st := &domain.AIEmbeddingStats{
 		Model: model,
